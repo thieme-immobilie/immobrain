@@ -18,11 +18,11 @@ function importRows(data){
  return data.invoices.map(x=>{
   const total=number(x.total);if(total===null||total<0||total>1e9)throw Error('Ungültiger Rechnungsbetrag.');
   const sourceUrl=String(x.sourceUrl||'');if(sourceUrl&&!/^https:\/\/drive\.google\.com\/file\/d\/[a-zA-Z0-9_-]+(?:\/view)?$/.test(sourceUrl))throw Error('Ungültiger Drive-Beleglink.');
-  const date=String(x.date||'');if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw Error('Ungültiges Belegdatum.');
-  const supplier=String(x.supplier||'').trim().slice(0,200),invoiceNumber=String(x.invoiceNumber||'').trim().slice(0,100);if(!supplier||!invoiceNumber)throw Error('Lieferant und Belegnummer fehlen.');
-  return {supplier,invoiceNumber,date,total,sourceUrl,fileName:String(x.fileName||supplier+' '+invoiceNumber).slice(0,200),category:['materials','services','purchase'].includes(x.category)?x.category:'materials',status:x.status==='paid'?'paid':'pending',paymentNote:String(x.paymentNote||'').slice(0,1000)};
+  const missingDocument=x.missingDocument===true,entryKey=String(x.entryKey||'').trim().slice(0,200);const date=String(x.date||'');if(!(missingDocument&&!date)&&!/^\d{4}-\d{2}-\d{2}$/.test(date))throw Error('Ungültiges Belegdatum.');
+  const supplier=String(x.supplier||'').trim().slice(0,200),invoiceNumber=String(x.invoiceNumber||'').trim().slice(0,100);if(!supplier||(!invoiceNumber&&!(missingDocument&&entryKey)))throw Error('Lieferant und Belegnummer fehlen.');
+  return {supplier,invoiceNumber,date,total,sourceUrl,missingDocument,entryKey,fileName:String(x.fileName||supplier+' '+invoiceNumber).slice(0,200),category:['materials','services','purchase'].includes(x.category)?x.category:'materials',status:x.status==='paid'?'paid':'pending',paymentNote:String(x.paymentNote||'').slice(0,1000)};
  });
 }
-function sameInvoice(a,b){return !!(a.sourceUrl&&a.sourceUrl===b.sourceUrl)||!!(a.supplier&&a.invoiceNumber&&b.supplier&&b.invoiceNumber&&a.supplier.trim().toLowerCase()===b.supplier.trim().toLowerCase()&&a.invoiceNumber.trim().toLowerCase()===b.invoiceNumber.trim().toLowerCase())}
+function sameInvoice(a,b){return !!(a.entryKey&&b.entryKey&&a.entryKey===b.entryKey)||!!(a.sourceUrl&&a.sourceUrl===b.sourceUrl)||!!(a.supplier&&a.invoiceNumber&&b.supplier&&b.invoiceNumber&&a.supplier.trim().toLowerCase()===b.supplier.trim().toLowerCase()&&a.invoiceNumber.trim().toLowerCase()===b.invoiceNumber.trim().toLowerCase())}
 return {number,parse,applyValues,ledger,importRows,sameInvoice};})();
 if(typeof module!=='undefined')module.exports=InvoiceCore;
