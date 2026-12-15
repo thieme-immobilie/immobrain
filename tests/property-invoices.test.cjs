@@ -1,0 +1,22 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const Core=require('../dist/invoice-core.js'),Pure=require('../dist/property-invoices.js');
+const rows=[{id:'00000000-0000-4000-8000-000000000001',property_key:'12345:beispielstrasse7a',property_label:'Test',metadata:{supplier:'Store',invoiceNumber:'R1',total:120,category:'materials',status:'paid',sourceUrl:'https://drive.google.com/file/d/test/view'}}];
+assert(Pure.matches(rows[0],{street:'Beispielstraße 7 A',zipcode:'12345'},rows));
+assert(Pure.matches(rows[0],{name:'Beispiel-Str. 7a'},rows));
+assert(!Pure.matches(rows[0],{street:'Beispielstraße 7',zipcode:'12345'},rows));
+assert(!Pure.matches(rows[0],{street:'Beispielstraße 7a',zipcode:'54321'},rows));
+assert(!Pure.matches(rows[0],{name:'Beispielstraße 7a'},[...rows,{...rows[0],property_key:'54321:beispielstrasse7a'}]));
+let account={user:{id:'u1'}},calls=[],status=200,remote=rows;
+const c={module:{exports:{}},InvoiceCore:Core,FloorplanSession:{read:()=>account,access:async force=>force?'refreshed':'jwt'},AbortSignal,Date,console,fetch:async(url,options)=>{calls.push({url,options});return {status,ok:status===200,json:async()=>structuredClone(remote)}}};vm.createContext(c);vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'../dist/property-invoices.js'),'utf8'),c);const Store=c.module.exports;
+(async()=>{
+const plan={id:'p1',name:'Beispielstraße 7a'};
+let data=await Store.all(plan,{name:plan.name});assert.equal(data.length,1);assert.equal(data[0].planId,'p1');assert.equal(data[0].id,'cloud:'+rows[0].id);assert(calls[0].options.headers.Authorization==='Bearer jwt');
+await Store.all(plan,{name:plan.name});assert.equal(calls.length,1,'Memory cache avoids repeated render requests');
+assert.equal(Store.merge([{...data[0],id:'local'}],data).length,1,'Local import and cloud copy count once');
+assert.equal((await Store.all({id:'p2',name:'Other'},{name:'Other'})).length,0,'No bleed into another property');
+await Store.put({...data[0],category:'services'});assert.equal(calls.at(-1).options.method,'PATCH');const payload=JSON.parse(calls.at(-1).options.body);assert(!('user_id' in payload));assert(!('planId' in payload.metadata));assert.equal(payload.metadata.category,'services');
+Store.clear();status=401;await assert.rejects(Store.all(plan,{name:plan.name}));assert.equal(calls.at(-1).options.headers.Authorization,'Bearer refreshed');
+status=200;account={user:{id:'u2'}};remote=[];assert.equal((await Store.all(plan,{name:plan.name})).length,0,'Account change cannot use prior cached invoices');
+account=null;await assert.rejects(Store.all(plan,{name:plan.name}),/anmelden/);
+console.log('Property invoices: precise address/ZIP matching, ambiguity refusal, JWT-only fetch, bounded refresh, private account cache, local/cloud dedup, metadata-only updates and missing login passed');
+})().catch(e=>{console.error(e);process.exit(1)});

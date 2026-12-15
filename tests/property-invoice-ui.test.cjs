@@ -1,0 +1,11 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),Core=require('../dist/invoice-core.js');
+const nodes={},el=id=>nodes[id]||={value:'',checked:false,innerHTML:'',textContent:'',disabled:false,showModal(){this.open=true},close(){this.open=false}};
+let remoteError=false,local=[],plan={id:'p1',name:'Beispielstraße 7a'};
+const remote=[{id:'cloud:m',cloudId:'m',planId:'p1',supplier:'Shop',invoiceNumber:'M1',category:'materials',status:'paid',total:120},{id:'cloud:p',cloudId:'p',planId:'p1',supplier:'Tax',invoiceNumber:'',category:'purchase',status:'paid',total:300,missingDocument:true}];
+const c={document:{getElementById:el,querySelectorAll:()=>[],addEventListener(){}},InvoiceCore:Core,InvoiceStore:{all:async()=>local},PropertyInvoiceStore:{all:async()=>{if(remoteError)throw Error('Anmeldung fehlt');return plan.id==='p1'?remote:[]},merge:(local,cloud)=>cloud.concat(local.filter(x=>!cloud.some(r=>Core.sameInvoice(r,x)&&r.planId===x.planId)))},Intl,console};
+vm.createContext(c);vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'../dist/invoice-ui.js'),'utf8'),c);
+(async()=>{c.RenovationInvoices.init({getPlan:()=>plan});await c.RenovationInvoices.refresh();assert(el('plan-paid-total').textContent.includes('120,00'));assert(el('plan-purchase-paid').textContent.includes('300,00'));assert(el('invoice-list').innerHTML.includes('Beleg fehlt'));assert(!el('invoice-list').innerHTML.includes('data-invoice-download="cloud:p"'));
+local=[{...remote[0],id:'local'}];await c.RenovationInvoices.refresh();assert(el('plan-paid-total').textContent.includes('120,00'),'Duplicate not counted twice');
+remoteError=true;local=[];await c.RenovationInvoices.refresh();assert.equal(el('plan-paid-total').textContent,'Nicht geladen');assert.equal(el('plan-purchase-paid').textContent,'Nicht geladen');assert.equal(el('plan-cloud-status').textContent,'Anmeldung fehlt');
+remoteError=false;plan={id:'p2',name:'Other'};await c.RenovationInvoices.refresh();assert(el('plan-paid-total').textContent.includes('0,00'));console.log('Cloud invoice UI: automatic category totals, no duplicate local copy, missing-document label, failed login is not zero, and separate property totals passed');
+})().catch(e=>{console.error(e);process.exit(1)});
