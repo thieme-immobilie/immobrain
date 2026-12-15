@@ -1,0 +1,26 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const Core=require('../dist/invoice-core.js');
+const base={planId:'p1',supplier:'Supplier',invoiceNumber:'R1',total:100,status:'paid',category:'materials'};
+const totals=Core.ledger([base,{...base,invoiceNumber:'R2',category:'services',total:250},{...base,invoiceNumber:'R3',category:'purchase',total:50},{...base,invoiceNumber:'R4',status:'pending',total:25},{...base,excluded:true},{...base,planId:'p2',total:999},{...base,category:undefined,total:10},{...base,total:null}], 'p1');
+assert.deepEqual(totals,{materials:100,services:250,purchase:50,unassigned:10,billed:435,paid:410,excluded:1,unknown:1});
+assert.equal(Core.ledger([base],null).paid,0);
+assert.equal(Core.sameInvoice(base,{...base,invoiceNumber:'R2'}),false,'Same price does not mean duplicate');
+assert.equal(Core.sameInvoice(base,{...base,supplier:' supplier ',invoiceNumber:'r1'}),true);
+assert.equal(Core.sameInvoice({sourceUrl:'https://drive.google.com/file/d/x/view'},{sourceUrl:'https://drive.google.com/file/d/x/view'}),true);
+const row={supplier:'Store',invoiceNumber:'R1',date:'2026-12-01',total:20,category:'materials',status:'paid',sourceUrl:'https://drive.google.com/file/d/source1/view'};
+assert.throws(()=>Core.importRows({format:'immobrain-invoices-v1',invoices:[{...row,sourceUrl:'javascript:alert(1)'}]}));
+assert.throws(()=>Core.importRows({format:'immobrain-invoices-v1',invoices:[{...row,total:-1}]}));
+const nodes={},el=id=>nodes[id]||={value:'',checked:false,innerHTML:'',textContent:'',hidden:false};
+let plan={id:'p1',name:'Plan 1'},metas=[{...row,id:'old',planId:'p2'}],confirmImport=true;
+const c={document:{getElementById:el,querySelectorAll:()=>[],addEventListener(){}},InvoiceCore:Core,InvoiceStore:{all:async()=>structuredClone(metas),importBatch:async entries=>metas.push(...entries)},crypto:require('node:crypto'),Intl,console,confirm:()=>confirmImport};
+vm.createContext(c);vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'../dist/invoice-ui.js'),'utf8'),c);c.RenovationInvoices.init({getPlan:()=>plan,requireSave(){throw Error('save first')}});
+(async()=>{
+const event=rows=>({target:{value:'file',files:[{size:100,text:async()=>JSON.stringify({format:'immobrain-invoices-v1',invoices:rows})}]}});
+await el('invoice-import').onchange(event([row,{...row,invoiceNumber:'R2',sourceUrl:'https://drive.google.com/file/d/source2/view'}]));
+assert.equal(metas.filter(x=>x.planId==='p1').length,2,'Distinct equal-priced purchases both retained');
+assert.equal(Core.ledger(metas,'p1').materials,40);assert(el('invoice-list').innerHTML.includes('Materialien'));assert(el('plan-paid-note').textContent.includes('40,00'));
+await el('invoice-import').onchange(event([row]));assert.equal(metas.length,3,'Repeated import skipped in same plan');
+confirmImport=false;await el('invoice-import').onchange(event([{...row,invoiceNumber:'R3',sourceUrl:''}]));assert.equal(metas.length,3,'Cancel writes nothing');
+assert(el('plan-purchase-paid').textContent.includes('0,00'));
+console.log('Ledger/import: separated paid categories, pending/excluded/missing amounts, plan isolation, same-price nonduplicates, repeat import, cancellation and safe source URLs passed');
+})().catch(e=>{console.error(e);process.exit(1)});
