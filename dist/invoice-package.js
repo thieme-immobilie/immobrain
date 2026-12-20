@@ -8,7 +8,7 @@ if(totalBytes>40*1024*1024)throw Error('Die Belege im Paket überschreiten insge
 if(previous&&file===currentFile&&extras.length===currentExtras.length){skipped++;continue}
 const now=new Date().toISOString(),meta=previous?{...previous}:{...row,id:crypto.randomUUID(),planId:plan.id,planName:plan.name,targetType:'plan',targetId:row.category,targetName:row.category==='purchase'?'Kaufnebenkosten':row.category==='services'?'Dienstleistungen':'Materialien',uploadedAt:now,paidAt:row.status==='paid'?now:null,positions:[],applications:[],text:'',excluded:false};
 if(file){meta.hasFile=true;meta.fileName=file.name;meta.fileType=file.type;meta.size=file.size;if(file!==currentFile)meta.hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))].map(x=>x.toString(16).padStart(2,'0')).join('')}
-meta.attachmentCount=extras.length;entries.push({meta,file,attachments:extras});if(previous)updated++;else{added++;seen.push(meta)}
+meta.status='paid';meta.paidAt||=now;meta.attachmentCount=extras.length;entries.push({meta,file,attachments:extras});if(previous)updated++;else{added++;seen.push(meta)}
 }return {entries,added,updated,skipped,fileCount}}
 return {prepare,decode};})();
 if(typeof module!=='undefined')module.exports=InvoicePackage;
